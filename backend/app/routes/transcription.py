@@ -3,6 +3,8 @@ from flask import Blueprint, request, jsonify, current_app
 import os
 import uuid
 import traceback
+from datetime import datetime, timezone
+from collections import defaultdict
 from werkzeug.utils import secure_filename
 
 from app.services.audio_service import (
@@ -31,6 +33,8 @@ from app.services.speaker_identification_service import (
     extract_speaker_names,
     assign_speaker_names
 )
+from app.database import db
+from app.models.transcription import Meeting, ActionItem
 
 
 transcription_bp = Blueprint("transcription", __name__)
@@ -45,12 +49,50 @@ UPLOAD_FOLDER = os.path.join(
     "uploads"
 )
 
-ALLOWED_EXTENSIONS = {"wav", "mp3", "m4a", "flac", "ogg"}
+ALLOWED_EXTENSIONS = {"wav", "mp3", "m4a", "flac", "ogg", "mp4", "mov", "mkv", "webm"}
+AUDIO_EXTENSIONS = {"wav", "mp3", "m4a", "flac", "ogg"}
+VIDEO_EXTENSIONS = {"mp4", "mov", "mkv", "webm"}
 
-MAX_UPLOAD_SIZE = 25 * 1024 * 1024
-MAX_REQUEST_SIZE = 26 * 1024 * 1024
+MAX_AUDIO_SIZE = int(os.getenv("MAX_AUDIO_SIZE_MB", "25")) * 1024 * 1024
+MAX_VIDEO_SIZE = int(os.getenv("MAX_VIDEO_SIZE_MB", "100")) * 1024 * 1024
+MAX_REQUEST_SIZE = MAX_VIDEO_SIZE + 1024 * 1024
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+
+def calculate_speaker_analytics(speaker_transcript):
+    durations = defaultdict(float)
+
+    for segment in speaker_transcript:
+        speaker = segment.get("speaker")
+        start = segment.get("start")
+        end = segment.get("end")
+
+        if (
+            not isinstance(speaker, str)
+            or speaker.upper() == "UNKNOWN"
+            or isinstance(start, bool)
+            or isinstance(end, bool)
+            or not isinstance(start, (int, float))
+            or not isinstance(end, (int, float))
+            or end < start
+        ):
+            continue
+
+        durations[speaker] += max(0.0, float(end) - float(start))
+
+    total_duration = sum(durations.values())
+    if total_duration <= 0:
+        return []
+
+    analytics = []
+    for speaker, duration in sorted(durations.items(), key=lambda item: item[0]):
+        analytics.append({
+            "speaker": speaker,
+            "duration_seconds": round(duration, 2),
+            "participation_percentage": round((duration / total_duration) * 100, 1),
+        })
+    return analytics
 
 
 def allowed_file(filename):
@@ -73,7 +115,7 @@ def configure_upload_limit():
 def handle_file_too_large(error):
     return jsonify({
         "success": False,
-        "error": "Audio upload exceeds the maximum allowed size of 25 MB."
+        "error": "The upload exceeds the allowed file size."
     }), 413
 
 
@@ -103,7 +145,7 @@ def transcribe():
     if not allowed_file(audio.filename):
         return jsonify({
             "success": False,
-            "error": "Unsupported audio format.",
+            "error": "Unsupported audio or video format.",
             "allowed_formats": sorted(ALLOWED_EXTENSIONS)
         }), 400
 
@@ -139,10 +181,15 @@ def transcribe():
                 "error": "The uploaded audio file is empty."
             }), 400
 
-        if file_size > MAX_UPLOAD_SIZE:
+        extension = original_filename.rsplit(".", 1)[1].lower()
+        max_size = MAX_AUDIO_SIZE if extension in AUDIO_EXTENSIONS else MAX_VIDEO_SIZE
+
+        if file_size > max_size:
+            limit_mb = max_size // (1024 * 1024)
+            media_type = "Audio" if extension in AUDIO_EXTENSIONS else "Video"
             return jsonify({
                 "success": False,
-                "error": "Audio file must be 25 MB or smaller."
+                "error": f"{media_type} file must be {limit_mb} MB or smaller."
             }), 413
 
         # 4. Preprocess audio
@@ -253,12 +300,53 @@ def transcribe():
             "key_points": analysis["key_points"]
         }
 
+        speaker_analytics = calculate_speaker_analytics(speaker_transcript)
+
+        title = str(request.form.get("title", "")).strip() or original_filename.rsplit(".", 1)[0]
+        meeting_date_value = str(request.form.get("meeting_date", "")).strip()
+        meeting_date = datetime.now(timezone.utc)
+        if meeting_date_value:
+            try:
+                meeting_date = datetime.fromisoformat(meeting_date_value.replace("Z", "+00:00"))
+            except ValueError:
+                meeting_date = datetime.now(timezone.utc)
+
+        meeting = Meeting(
+            title=title,
+            meeting_date=meeting_date,
+            filename=original_filename,
+            transcript=transcript_text,
+            formatted_speaker_transcript=formatted_speaker_transcript,
+            cleaned_transcript=intelligence["cleaned_transcript"],
+            summary=intelligence["summary"],
+            keywords=intelligence["keywords"],
+            decisions=intelligence["decisions"],
+            key_points=intelligence["key_points"],
+            speaker_analytics=speaker_analytics,
+        )
+
+        for item in intelligence["action_items"]:
+            status = item.get("status", "Pending")
+            if status not in {"Pending", "In Progress", "Completed"}:
+                status = "Pending"
+            meeting.action_items.append(ActionItem(
+                task=str(item.get("task", "")).strip(),
+                person=str(item.get("person") or "Team").strip(),
+                deadline=str(item.get("deadline")).strip() if item.get("deadline") else None,
+                status=status,
+            ))
+
+        db.session.add(meeting)
+        db.session.commit()
+
         return jsonify({
             "success": True,
+            "meeting_id": meeting.id,
             "filename": original_filename,
             "transcript": transcript_text,
             "speaker_transcript": speaker_transcript,
             "formatted_speaker_transcript": formatted_speaker_transcript,
+            "speaker_analytics": speaker_analytics,
             "meeting_intelligence": intelligence,
             "analysis": intelligence
         }), 200

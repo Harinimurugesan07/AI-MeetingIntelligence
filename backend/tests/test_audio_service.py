@@ -97,6 +97,28 @@ def test_empty_output_file_raises_error(tmp_path, monkeypatch):
         preprocess_audio(str(input_file))
 
 
+def test_video_extracts_audio_without_video_stream(tmp_path, monkeypatch):
+    input_file = tmp_path / "meeting.mp4"
+    input_file.write_bytes(b"video data")
+
+    output_file = tmp_path / "meeting_processed.wav"
+    captured = {}
+
+    monkeypatch.setattr(audio_service.shutil, "which", lambda _: "ffmpeg")
+
+    def mock_run(command, **kwargs):
+        captured["command"] = command
+        output_file.write_bytes(b"processed wav data")
+
+    monkeypatch.setattr(audio_service.subprocess, "run", mock_run)
+
+    result = preprocess_audio(str(input_file))
+
+    assert result == str(output_file)
+    assert "-vn" in captured["command"]
+    assert captured["command"].index("-vn") < captured["command"].index("-ar")
+
+
 def test_successful_audio_preprocessing(tmp_path, monkeypatch):
     input_file = tmp_path / "meeting.mp3"
     input_file.write_bytes(b"audio data")

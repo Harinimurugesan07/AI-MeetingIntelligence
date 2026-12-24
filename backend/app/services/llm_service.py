@@ -1,13 +1,17 @@
 ﻿import json
+import os
 import re
 
 import ollama
 
-MODEL_NAME = "llama3.2:3b"
+MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "300"))
+SHORT_TRANSCRIPT_WORDS = int(os.getenv("SHORT_TRANSCRIPT_WORDS", "12"))
 
 client = ollama.Client(
-    host="http://127.0.0.1:11434",
-    timeout=300
+    host=OLLAMA_HOST,
+    timeout=OLLAMA_TIMEOUT
 )
 
 
@@ -641,15 +645,27 @@ def analyze_transcript(text: str) -> dict:
         key_points
     """
 
-    if not text or not text.strip():
+    cleaned_input = text.strip() if isinstance(text, str) else ""
 
+    if not cleaned_input:
         return {
             "cleaned_transcript": "",
-            "summary": "",
+            "summary": "No usable transcript was available.",
             "keywords": [],
             "action_items": [],
             "decisions": [],
             "key_points": []
+        }
+
+    word_count = len(cleaned_input.split())
+    if word_count < SHORT_TRANSCRIPT_WORDS:
+        return {
+            "cleaned_transcript": cleaned_input,
+            "summary": "The transcript is too short for a reliable meeting summary.",
+            "keywords": [],
+            "action_items": [],
+            "decisions": [],
+            "key_points": [cleaned_input]
         }
 
     # 1. Clean transcript
@@ -673,6 +689,16 @@ def analyze_transcript(text: str) -> dict:
 
     # 6. Extract key discussion points
     key_points = extract_key_points(cleaned)
+
+    action_items = [
+        {
+            "task": item["task"],
+            "person": item.get("person") or "Team",
+            "deadline": item.get("deadline") or None,
+            "status": "Pending"
+        }
+        for item in action_items
+    ]
 
     return {
         "cleaned_transcript": cleaned,

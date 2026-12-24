@@ -268,7 +268,7 @@ def test_analyze_empty_transcript():
 
     assert result == {
         "cleaned_transcript": "",
-        "summary": "",
+        "summary": "No usable transcript was available.",
         "keywords": [],
         "action_items": [],
         "decisions": [],
@@ -304,7 +304,9 @@ def test_analyze_transcript_calls_all_analysis_functions(monkeypatch):
         lambda text: calls.append("key_points") or [],
     )
 
-    result = llm.analyze_transcript("Original transcript")
+    result = llm.analyze_transcript(
+        "The team discussed the project timeline and agreed on the launch plan."
+    )
 
     assert result["cleaned_transcript"] == "Cleaned meeting transcript"
     assert result["summary"] == "Meeting summary"
@@ -318,6 +320,21 @@ def test_analyze_transcript_calls_all_analysis_functions(monkeypatch):
         "decisions",
         "key_points",
     ]
+
+
+def test_analyze_short_transcript_skips_llm(monkeypatch):
+    def unexpected_call(*args, **kwargs):
+        raise AssertionError("LLM should not run for a short transcript")
+
+    monkeypatch.setattr(llm, "clean_transcript", unexpected_call)
+
+    result = llm.analyze_transcript("Launch approved.")
+
+    assert result["summary"] == (
+        "The transcript is too short for a reliable meeting summary."
+    )
+    assert result["action_items"] == []
+    assert result["key_points"] == ["Launch approved."]
 
 
 # =====================================================

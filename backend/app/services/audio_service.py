@@ -3,6 +3,9 @@ import shutil
 import subprocess
 
 
+VIDEO_EXTENSIONS = {"mp4", "mov", "mkv", "webm"}
+
+
 class AudioProcessingError(RuntimeError):
     pass
 
@@ -39,15 +42,23 @@ def preprocess_audio(input_path: str) -> str:
         f"{base_name}_processed.wav"
     )
 
+    extension = os.path.splitext(input_path)[1].lower().lstrip(".")
+
     command = [
         ffmpeg_path,
         "-y",
         "-i", input_path,
+    ]
+
+    if extension in VIDEO_EXTENSIONS:
+        command.extend(["-vn"])
+
+    command.extend([
         "-ar", "16000",
         "-ac", "1",
         "-sample_fmt", "s16",
         output_path
-    ]
+    ])
 
     try:
         subprocess.run(

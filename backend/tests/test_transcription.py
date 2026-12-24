@@ -134,7 +134,7 @@ def test_unsupported_audio_format(client):
     )
 
     assert response.status_code == 400
-    assert response.json["error"] == "Unsupported audio format."
+    assert response.json["error"] == "Unsupported audio or video format."
 
 
 def test_empty_audio_file(client, tmp_path, monkeypatch):
@@ -170,14 +170,14 @@ def test_audio_exceeds_upload_limit(
     # Reduce the limit for testing instead of uploading 25 MB.
     monkeypatch.setattr(
         transcription_route,
-        "MAX_UPLOAD_SIZE",
-        5
+        "MAX_AUDIO_SIZE",
+        1024 * 1024
     )
 
     response = client.post(
         "/transcribe",
         data={
-            "audio": (BytesIO(b"123456"), "large.wav")
+            "audio": (BytesIO(b"1" * (1024 * 1024 + 1)), "large.wav")
         },
         content_type="multipart/form-data"
     )
@@ -185,8 +185,24 @@ def test_audio_exceeds_upload_limit(
     assert response.status_code == 413
     assert response.json["success"] is False
     assert response.json["error"] == (
-        "Audio file must be 25 MB or smaller."
+        "Audio file must be 1 MB or smaller."
     )
+
+
+def test_successful_video_transcription(client, mock_pipeline, tmp_path):
+    response = client.post(
+        "/transcribe",
+        data={
+            "title": "Product Review",
+            "audio": (BytesIO(b"valid video data"), "product-review.mp4"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert response.json["filename"] == "product-review.mp4"
+    assert response.json["success"] is True
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_no_speech_detected(client, mock_pipeline, monkeypatch):
