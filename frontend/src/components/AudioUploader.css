@@ -1,0 +1,58 @@
+.upload-card {
+  background: white;
+  padding: 30px;
+  border-radius: 16px;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.08);
+  margin-bottom: 20px;
+}
+
+.upload-card h2 {
+  margin-top: 0;
+  color: #1e293b;
+}
+
+.audio-input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.audio-preview {
+  margin-top: 20px;
+}
+
+.file-name {
+  font-weight: 600;
+  color: #475569;
+  word-break: break-word;
+}
+
+.audio-preview audio {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.transcribe-button {
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px;
+  border: none;
+  border-radius: 8px;
+  background: #2563eb;
+  color: white;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.transcribe-button:hover {
+  background: #1d4ed8;
+}
+
+.transcribe-button:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
